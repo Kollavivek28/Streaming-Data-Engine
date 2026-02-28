@@ -1,0 +1,56 @@
+version: '3.8'
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      - DATABASE_URL=postgresql://user:password@db:5432/exports_db
+      - PORT=8080
+      - NODE_ENV=production
+      - BATCH_SIZE=10000
+      - TEMP_DIR=/tmp/exports
+    # Set a memory limit to enforce efficient streaming (256MB)
+    mem_limit: 256m
+    mem_reservation: 128m
+    volumes:
+      - export_temp:/tmp/exports
+    networks:
+      - export-network
+    restart: unless-stopped
+
+  db:
+    image: postgres:13
+    environment:
+      - POSTGRES_USER=user
+      - POSTGRES_PASSWORD=password
+      - POSTGRES_DB=exports_db
+    ports:
+      - "5432:5432"
+    volumes:
+      # Mount initialization scripts
+      - ./init-db.sh:/docker-entrypoint-initdb.d/init-db.sh
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U user -d exports_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - export-network
+    # Increase shared buffers for better performance during seeding
+    command: postgres -c shared_buffers=256MB -c max_connections=100
+
+networks:
+  export-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  export_temp:
